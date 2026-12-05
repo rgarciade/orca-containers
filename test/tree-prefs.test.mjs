@@ -6,7 +6,7 @@ import { collapsedPref, pruneCollapsed } from '../lib/prefs.mjs'
 const lists = { complete: true, worktrees: [{ path: '/w' }, { path: '/old', isArchived: true }], repos: [{ id: 'r' }] }
 const compose = (workdir) => `o:${encodeURIComponent(`web\0${workdir}`)}`
 const exists = (dir) => dir === '/here'
-const alive = ['other', 'individual', 'p:r', 'p:', 'w:/w', compose('/here'), compose('')]
+const alive = ['engines', 'other', 'individual', 'p:r', 'p:', 'w:/w', compose('/here'), compose('')]
 const dead = ['p:gone', 'w:/gone', 'w:/old', compose('/gone'), 'o:%']
 
 const storage = (value) => {
@@ -49,10 +49,10 @@ describe('collapsedPref', () => {
     const store = storage()
     await Promise.all([
       collapsedPref(store, { collapse: ['w:/a', 'w:/b', 'nope', 7] }, deps),
-      collapsedPref(store, { collapse: ['other'] }, deps),
+      collapsedPref(store, { collapse: ['other', 'engines'] }, deps),
       collapsedPref(store, { expand: ['w:/a'] }, deps)
     ])
-    assert.deepEqual(store.data.get('collapsedGroups'), ['w:/b', 'other'])
+    assert.deepEqual(store.data.get('collapsedGroups'), ['w:/b', 'other', 'engines'])
   })
 
   test('keeps at most 500 keys, forgetting the oldest', async () => {

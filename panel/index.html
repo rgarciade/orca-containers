@@ -41,6 +41,8 @@
   .engine-counts { font-weight: 400; font-size: 11px; color: var(--orca-muted-foreground); }
   .engine-name { font-size: 15px; font-weight: 700; margin: 0 0 var(--space-s); word-break: break-all; }
   #vm-others:not(:empty) { border-top: 1px solid var(--orca-border); margin-top: var(--space-m); padding-top: var(--space-m); }
+  .others-head { display: flex; gap: var(--space-s); width: 100%; background: none; border: none; padding: 0; text-align: left; margin: 0; }
+  .others-head[aria-expanded="false"] .count { margin-left: auto; font-weight: 400; }
   .other-engine { display: flex; width: 100%; box-sizing: border-box; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px var(--space-s); margin-top: 4px; text-align: left; }
   .other-engine .other-name { min-width: 0; overflow-wrap: anywhere; }
   .other-engine .other-state { color: var(--orca-muted-foreground); font-size: 11px; min-width: 0; text-align: right; margin-left: auto; }
@@ -401,8 +403,10 @@
       const text = rowText(st)
       return `<button type="button" class="other-engine" data-a="engine" data-t="${esc(e.name)}" title="Switch to this engine"><span class="other-name">${esc(engineText(e))}</span><span class="other-state">${esc(text)}</span></button>`
     }).join('')
-    const html = rows ? `<div class="card-title">Switch engine</div>${rows}` : ''
-    const buttons = () => Array.from(el.querySelectorAll('button'))
+    const open = isOpen('engines')
+    const head = `<button type="button" class="card-title others-head" data-toggle="engines" aria-expanded="${open}"><span>${open ? '&#9662;' : '&#9656;'}</span>Switch engine${open ? '' : `<span class="count">${list.length}</span>`}</button>`
+    const html = list.length ? head + (open ? rows : '') : ''
+    const buttons = () => Array.from(el.querySelectorAll('.other-engine'))
     // The row called `name`, else the one now at `index`, else the card itself: focus never falls to the body.
     const focusRow = (name, index) => {
       const list = buttons()
@@ -412,9 +416,11 @@
     if (html !== othersHtml) {
       const index = buttons().indexOf(document.activeElement)
       const name = index < 0 ? null : document.activeElement.dataset.t
+      const onHead = el.contains(document.activeElement) && document.activeElement.dataset.toggle !== undefined
       othersHtml = html
       el.innerHTML = html
       if (index >= 0) focusRow(name, index)
+      else if (onHead) (el.querySelector('.others-head') || $('vm')).focus({ preventScroll: true })
     }
     if (refocusRow !== null && (vm || buttons().some((b) => b.dataset.t === refocusRow))) {
       if (document.activeElement === document.body || el.contains(document.activeElement)) focusRow(refocusRow, 0)
