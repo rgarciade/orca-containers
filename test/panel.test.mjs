@@ -234,10 +234,18 @@ describe('collapsing the All tree', () => {
   test('collapse all keeps project and section names; expand all opens those too', async () => {
     const t = await open(['other'])
     await t.click('collapse-all')
-    assert.deepEqual(await t.collapsedNow(), ['o:k', 'other', 'w:/w'])
+    assert.deepEqual(await t.collapsedNow(), ['individual', 'o:k', 'other', 'w:/w'])
     assert.equal(t.button('collapse-all'), 'true')
     await t.click('expand-all')
     assert.deepEqual(await t.collapsedNow(), [])
+  })
+
+  test('collapse all is offered when individual containers are the only group', async () => {
+    const t = await open([])
+    await t.panel.run('overview = { ...overview, projects: [], other: { running: 0, total: 0, projects: [] } }; render()')
+    assert.equal(t.button('collapse-all'), 'false')
+    await t.click('collapse-all')
+    assert.deepEqual(await t.collapsedNow(), ['individual'])
   })
 
   test('offers no bulk buttons outside the All view', async () => {

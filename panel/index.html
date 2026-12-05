@@ -6,6 +6,13 @@
 <title>Containers</title>
 <style>
   body { font: 12px/1.4 -apple-system, sans-serif; background: var(--orca-background); color: var(--orca-foreground); margin: 0; padding: 10px; }
+  /* Thin scrollbars, the colour of Orca's file explorer, shown only while the panel is hovered or focused.
+     The track keeps its width, so nothing shifts when the thumb appears. */
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: transparent; border-radius: 4px; }
+  :root:hover::-webkit-scrollbar-thumb, :root:hover ::-webkit-scrollbar-thumb,
+  :root:focus-within::-webkit-scrollbar-thumb, :root:focus-within ::-webkit-scrollbar-thumb { background: #585b60; }
   h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; margin: var(--space-m) 0 0; color: var(--orca-muted-foreground); }
   .msg { color: var(--orca-muted-foreground); padding: 8px 0; }
   .err { color: #f85149; border: 1px solid var(--orca-border); border-radius: 4px; padding: 8px; background: var(--orca-card); }
@@ -1123,8 +1130,9 @@
     refresh()
   }
 
-  // The keys of the groups in the tree. `inner` are worktrees and Compose projects: "Collapse all" closes only
-  // those, so the project and section names stay visible. "Expand all" opens `all`.
+  // The keys of the groups in the tree. `inner` are the groups that list containers directly (worktrees, Compose
+  // projects and "Individual containers"): "Collapse all" closes only those, so the project and section names
+  // stay visible. "Expand all" opens `all`.
   function groupKeys(o) {
     const inner = []
     const top = []
@@ -1136,7 +1144,7 @@
       top.push('other')
       for (const g of o.other.projects) inner.push(`o:${encodeURIComponent(g.key)}`)
     }
-    if (o.individual.containers.length) top.push('individual')
+    if (o.individual.containers.length) inner.push('individual')
     return { inner, all: [...top, ...inner] }
   }
 
