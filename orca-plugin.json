@@ -22,12 +22,12 @@
   "capabilities": [{ "kind": "notifications:show" }, { "kind": "workspace:read" }, { "kind": "storage:own" }],
   "cover": {
     "path": "images/cover.png",
-    "alt": "Containers panel in Orca's sidebar: engine card and All view, with ports, health markers, and logs and shell buttons per container"
+    "alt": "Containers panel in Orca's sidebar: engine card with the engine switcher, and the All view with collapsed groups and health markers"
   },
   "screenshots": [
     {
       "path": "images/screenshot-all.png",
-      "alt": "The All view grouped by project and worktree, with logs and shell buttons per row and live logs open below one container",
+      "alt": "The All view grouped by project and worktree, with Expand all and Collapse all, logs and shell buttons per row and live logs open below one container",
       "caption": "Logs and shell from the All view"
     },
     {
@@ -37,7 +37,7 @@
     },
     {
       "path": "images/screenshot-detail.png",
-      "alt": "A worktree's detail view with Restart and Down for its Compose stack; ports, CPU, memory, logs, stop and shell per container, and one log open",
+      "alt": "A worktree's detail view with Restart and Down for its Compose stack, the engine switcher collapsed, and ports, CPU, memory, logs, stop and shell per container",
       "caption": "Run a Compose project from the sidebar"
     },
     {
