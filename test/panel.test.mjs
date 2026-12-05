@@ -278,4 +278,38 @@ describe('collapsing the engine switcher', () => {
     assert.match(t.html(), /aria-expanded="false"/)
     assert.ok(!offers(t.panel, 'orbstack'))
   })
+
+  test('leaves a worker error on screen', async () => {
+    const panel = await boot({ 'colima.state': fail, 'colima.vm': colima })
+    await panel.run("toggleGroup('engines')")
+    assert.match(panel.$('vm-others').innerHTML, /aria-expanded="false"/)
+    assert.match(panel.$('content').innerHTML, /timed out/)
+  })
+
+  for (const saved of [['engines'], ['engines', 'w:/w']]) {
+    test(`leaves a worker error on screen when ${saved.join(' and ')} are restored late`, async () => {
+      let answer
+      const tree = new Promise((resolve) => { answer = resolve })
+      const panel = await boot({ 'colima.state': fail, 'colima.vm': colima, 'colima.tree': () => tree })
+      answer({ collapsed: saved })
+      await settle()
+      assert.match(panel.$('vm-others').innerHTML, /aria-expanded="false"/)
+      assert.match(panel.$('content').innerHTML, /timed out/)
+    })
+  }
+
+  test('keeps the focus on the header when a switch ends with the list closed', async () => {
+    const t = await open(['engines'])
+    await t.panel.run(`
+      const list = document.getElementById('vm-others')
+      const header = { dataset: { toggle: 'engines' }, focus() { document.activeElement = this } }
+      list.contains = (node) => node === header
+      list.querySelector = () => header
+      document.getElementById('vm').focus = function () { document.activeElement = this }
+      document.activeElement = header
+      refocusRow = 'orbstack'
+      renderOthers()`)
+    assert.equal(await t.panel.run('document.activeElement === header'), true)
+    assert.equal(await t.panel.run('refocusRow'), null)
+  })
 })
