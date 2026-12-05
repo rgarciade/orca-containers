@@ -226,6 +226,7 @@
   let othersHtml = '' // markup on screen: unchanged rows are not rebuilt, so focus stays
   let othersTimer = null
   let refocusRow = null // after a switch made from a row: the engine just left, whose row takes the focus
+  let errorShown = false // a worker error is on screen: a late repaint must not replace it
   let vmError = null // { title, text } of the last failed VM operation
   let vmConfirm = null // 'stop' | 'restart' while that VM button waits for confirmation
   let vmConfirmTimer = null
@@ -413,17 +414,19 @@
       const target = list.find((b) => b.dataset.t === name) || list[Math.min(index, list.length - 1)] || $('vm')
       target.focus({ preventScroll: true })
     }
+    const onHeader = () => el.contains(document.activeElement) && document.activeElement.dataset.toggle !== undefined
     if (html !== othersHtml) {
       const index = buttons().indexOf(document.activeElement)
       const name = index < 0 ? null : document.activeElement.dataset.t
-      const onHead = el.contains(document.activeElement) && document.activeElement.dataset.toggle !== undefined
+      const onHead = onHeader()
       othersHtml = html
       el.innerHTML = html
       if (index >= 0) focusRow(name, index)
       else if (onHead) (el.querySelector('.others-head') || $('vm')).focus({ preventScroll: true })
     }
     if (refocusRow !== null && (vm || buttons().some((b) => b.dataset.t === refocusRow))) {
-      if (document.activeElement === document.body || el.contains(document.activeElement)) focusRow(refocusRow, 0)
+      // Focus on the header stays there: the user moved to it after picking the engine.
+      if (document.activeElement === document.body || (el.contains(document.activeElement) && !onHeader())) focusRow(refocusRow, 0)
       refocusRow = null
     }
   }
@@ -943,6 +946,7 @@
   }
 
   function render() {
+    errorShown = false
     renderVm()
     renderCompose()
     renderViewBar()
@@ -1091,6 +1095,7 @@
       renderVm()
       renderCompose()
       showWorkerError(`<div class="err">Worker error: ${esc(err.message)}</div>`)
+      errorShown = true
     } finally {
       if (seq === modeSeq) {
         busy = false
@@ -1164,7 +1169,9 @@
       toggled.add(k)
     }
     request('colima.tree', closed ? { collapse: changed } : { expand: changed }).catch(() => {})
-    render()
+    // The switcher repaints alone: a full render would replace an error on screen with older content.
+    if (changed.every((k) => k === 'engines')) renderOthers()
+    else render()
   }
 
   const toggleGroup = (key) => setCollapsed([key], isOpen(key))
@@ -1175,7 +1182,8 @@
       const saved = r && Array.isArray(r.collapsed) ? r.collapsed.filter((k) => !toggled.has(k)) : []
       if (!saved.length) return
       for (const k of saved) collapsed.add(k)
-      render()
+      if (errorShown || saved.every((k) => k === 'engines')) renderOthers()
+      else render()
     } catch { /* everything open */ }
   }
 
