@@ -254,3 +254,28 @@ describe('collapsing the All tree', () => {
     assert.equal(t.button('expand-all'), undefined)
   })
 })
+
+describe('collapsing the engine switcher', () => {
+  const open = async (saved) => {
+    const sent = []
+    const panel = await boot({ 'colima.vm': colima, 'colima.state': goodState, 'colima.tree': (input) => { sent.push(input); return input.collapse || input.expand ? {} : { collapsed: saved } } })
+    const changes = () => JSON.parse(JSON.stringify(sent.filter((i) => i.collapse || i.expand)))
+    return { panel, changes, html: () => panel.$('vm-others').innerHTML }
+  }
+
+  test('starts open and remembers when it is closed', async () => {
+    const t = await open([])
+    assert.match(t.html(), /data-toggle="engines" aria-expanded="true"/)
+    assert.ok(offers(t.panel, 'orbstack'))
+    await t.panel.run("toggleGroup('engines')")
+    assert.match(t.html(), /aria-expanded="false".*class="count">2</)
+    assert.ok(!offers(t.panel, 'orbstack'))
+    assert.deepEqual(t.changes(), [{ collapse: ['engines'] }])
+  })
+
+  test('restores the saved state', async () => {
+    const t = await open(['engines'])
+    assert.match(t.html(), /aria-expanded="false"/)
+    assert.ok(!offers(t.panel, 'orbstack'))
+  })
+})
