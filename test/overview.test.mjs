@@ -2,7 +2,7 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildOverview } from '../lib/overview.mjs'
-import { matchWorktree, omittedEnvironments } from '../lib/worktree.mjs'
+import { matchWorkspaceId, matchWorktree, omittedEnvironments } from '../lib/worktree.mjs'
 
 const wt = (path, branch, displayName, extra = {}) => ({ path, branch, displayName, ...extra })
 
@@ -42,12 +42,32 @@ describe('matchWorktree', () => {
     assert.match(matchWorktree(undefined, undefined).error, /the focused workspace/)
   })
 
-  test('carries the environment of a paired remote worktree and still refuses ambiguity across hosts', () => {
+  test('carries the environment of a paired remote worktree and refuses ambiguity across hosts', () => {
     const remote = [wt('/home/me/app', 'refs/heads/devel', 'devel', { id: 'repo1::/home/me/app', environment: 'devsrv01' })]
     assert.deepEqual(matchWorktree(remote, { branch: 'devel', displayName: 'devel' }), { path: '/home/me/app', environment: 'devsrv01' })
     const both = [wt('/local/app', 'refs/heads/devel', 'devel', { id: 'repo0::/local/app' }), ...remote]
     assert.match(matchWorktree(both, { branch: 'devel', displayName: 'devel' }).error, /2 worktrees match branch devel/)
-    assert.deepEqual(matchWorktree(both, { workspaceId: 'repo1::/home/me/app', branch: 'devel', displayName: 'devel' }), { path: '/home/me/app', environment: 'devsrv01' })
+  })
+
+  test('marks "nothing matched" apart from "several matched"', () => {
+    assert.equal(matchWorktree(rows, { branch: 'nope' }).none, true)
+    assert.equal(matchWorktree(rows, { branch: 'main', displayName: 'other' }).none, undefined)
+  })
+})
+
+describe('matchWorkspaceId', () => {
+  const rows = [wt('/local/app', 'devel', 'devel', { id: 'repo0::/local/app' }), wt('/home/me/app', 'devel', 'devel', { id: 'repo1::/home/me/app', environment: 'devsrv01' })]
+
+  test('finds the row whose id is the workspaceId, whatever its branch or name', () => {
+    assert.deepEqual(matchWorkspaceId(rows, { workspaceId: 'repo1::/home/me/app', branch: 'other' }), { path: '/home/me/app', environment: 'devsrv01' })
+    assert.deepEqual(matchWorkspaceId(rows, { workspaceId: 'repo0::/local/app' }), { path: '/local/app' })
+  })
+
+  test('is null without a workspaceId or a row carrying it, and skips archived rows', () => {
+    assert.equal(matchWorkspaceId(rows, { branch: 'devel', displayName: 'devel' }), null)
+    assert.equal(matchWorkspaceId(rows, { workspaceId: 'repo9::/x' }), null)
+    assert.equal(matchWorkspaceId([wt('/old', 'x', 'x', { id: 'a', isArchived: true })], { workspaceId: 'a' }), null)
+    assert.equal(matchWorkspaceId(undefined, undefined), null)
   })
 })
 

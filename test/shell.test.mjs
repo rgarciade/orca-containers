@@ -2,12 +2,12 @@
 // docker itself is never run.
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { chmodSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EngineError, guardEngine } from '../lib/docker.mjs'
-import { buildLogsCommand, buildShellCommand, shellQuote } from '../lib/shell.mjs'
+import { buildLogsCommand, buildShellCommand, onDaemon, shellQuote } from '../lib/shell.mjs'
 
 // The words /sh sees in `command`, NUL-separated so newlines inside a word survive.
 // It runs in a throwaway directory with no usable PATH, so a quoting regression cannot touch the repository
@@ -97,6 +97,42 @@ describe('buildLogsCommand', () => {
     }
     for (const tail of [0, -1, 1.5, '200', 'all', undefined]) {
       assert.throws(() => buildLogsCommand(BIN, null, ID, { tail }), /Invalid tail/, JSON.stringify(tail))
+    }
+  })
+})
+
+describe('onDaemon', () => {
+  // Runs `command` with /bin/sh in a throwaway directory whose stand-in `docker` prints `id` for `info`
+  // (or fails when id is null). Only the stand-in and /bin/sh run.
+  const runOn = (id, mismatch, command) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'containers-test-daemon-'))
+    try {
+      const docker = join(cwd, 'docker')
+      writeFileSync(docker, id == null ? '#!/bin/sh\nexit 1\n' : `#!/bin/sh\nprintf '%s\\n' ${shellQuote(id)}\n`)
+      chmodSync(docker, 0o755)
+      const res = spawnSync('/bin/sh', ['-c', onDaemon(docker, 'daemon:1', mismatch, command)], { encoding: 'utf8', cwd, env: { PATH: '/bin:/usr/bin' } })
+      return { out: res.stdout, err: res.stderr, files: readdirSync(cwd) }
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  }
+
+  test('runs the command only on the expected daemon', () => {
+    assert.deepEqual(runOn('daemon:1', 'other', "printf '%s' ran"), { out: 'ran', err: '', files: ['docker'] })
+  })
+
+  test('prints the mismatch instead on another daemon, or when docker fails', () => {
+    for (const id of ['daemon:2', null]) {
+      const { out, err } = runOn(id, 'Docker on dev is not the selected engine.', "printf '%s' ran")
+      assert.equal(out, '', String(id))
+      assert.equal(err, 'Docker on dev is not the selected engine.\n', String(id))
+    }
+  })
+
+  test('keeps a hostile mismatch text literal', () => {
+    for (const text of HOSTILE.filter(Boolean)) {
+      const { out, err, files } = runOn('daemon:2', text, "printf '%s' ran")
+      assert.deepEqual({ out, err, files }, { out: '', err: `${text}\n`, files: ['docker'] }, JSON.stringify(text))
     }
   })
 })
