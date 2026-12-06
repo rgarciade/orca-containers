@@ -15,12 +15,19 @@ for (const dir of [root, focused, bin]) mkdirSync(dir)
 const script = (name, body) => { writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`); chmodSync(join(bin, name), 0o755) }
 const print = (result) => `printf '%s' '${JSON.stringify({ ok: true, result })}'`
 script('docker', `/bin/cat '${PS}'`)
+const remoteHostScope = {
+  hostIds: ['local'],
+  omittedHostIds: ['runtime:1'],
+  omittedHostSelectors: [{ hostId: 'local', selector: null }, { hostId: 'runtime:1', selector: '--environment devsrv01' }]
+}
 for (const name of ['orca', 'orca-ide']) {
-  script(name, `case "$1 $2" in
-  "worktree list") ${print({ worktrees: [{ path: root }] })};;
-  "repo list") ${print({ repos: [] })};;
-  "terminal list") ${print({ terminals: [{ handle: 'term_1', worktreePath: focused }] })};;
-  "terminal create") printf '%s\\0' "$@" > '${LOG}'; ${print({})};;
+  script(name, `case "$1 $2 $3 $4" in
+  "worktree list --environment devsrv01") ${print({ worktrees: [{ id: 'r1::/remote/devel-a', path: '/remote/devel-a', branch: 'refs/heads/devel', displayName: 'devel' }, { id: 'r2::/remote/devel-b', path: '/remote/devel-b', branch: 'refs/heads/devel', displayName: 'devel' }, { id: 'r3::/remote/unique', path: '/remote/unique', branch: 'refs/heads/unique-remote', displayName: 'unique-remote' }] })};;
+  "terminal list --environment devsrv01") ${print({ terminals: [{ handle: 'term_remote', worktreePath: '/remote/devel-a' }] })};;
+  "worktree list "*) ${print({ worktrees: [{ path: root }], hostScope: remoteHostScope })};;
+  "repo list "*) ${print({ repos: [] })};;
+  "terminal list "*) ${print({ terminals: [{ handle: 'term_1', worktreePath: focused }], hostScope: remoteHostScope })};;
+  "terminal create "*) printf '%s\\0' "$@" > '${LOG}'; ${print({})};;
 esac`)
 }
 process.env.PATH = [bin, process.env.PATH].join(delimiter)
@@ -28,6 +35,7 @@ const { logsTerminal, shellTerminal } = await import('../lib/terminal.mjs')
 const { selectEngine } = await import('../lib/docker.mjs')
 const { DOCKER } = await import('../lib/exec.mjs')
 const { logsHeightPref } = await import('../lib/prefs.mjs')
+const { resetPathCache } = await import('../lib/worktree.mjs')
 selectEngine({ name: 'colima', endpoint: '' })
 
 const ID = '0123456789ab'
@@ -81,6 +89,88 @@ describe('shellTerminal', () => {
     assert.deepEqual(await shellTerminal(orca, { id: ID, scope }), { ok: true })
     assert.match(created()[7], /--context 'colima' exec -it '0123456789ab' sh -c /)
     assert.equal(created()[5], 'sh web-1')
+  })
+
+  test('opens a shell on a paired remote environment using remote docker without local context', async () => {
+    resetPathCache()
+    selectEngine({ name: 'devsrv01', endpoint: 'ssh://user@10.0.0.1' })
+    try {
+      const remoteOrca = { host: { call: async (method) => (method === 'workspace.readContext' ? { branch: 'devel', displayName: 'devel', terminals: [{ id: 'term_remote' }] } : {}) } }
+      container('running', null)
+      assert.deepEqual(await shellTerminal(remoteOrca, { id: ID, scope: { kind: 'container', id: ID } }), { ok: true })
+      assert.deepEqual(created(), [
+        'terminal', 'create', '--environment', 'devsrv01', '--worktree', 'path:/remote/devel-a',
+        '--title', 'sh web-1', '--command', `'docker' exec -it '${ID}' sh -c 'command -v bash >/dev/null && exec bash || exec sh'`, '--focus', '--json'
+      ])
+    } finally {
+      selectEngine({ name: 'colima', endpoint: '' })
+      resetPathCache()
+    }
+  })
+
+  test('disambiguates multiple remote worktrees on the same branch via workspaceId when terminals is empty', async () => {
+    resetPathCache()
+    selectEngine({ name: 'devsrv01', endpoint: 'ssh://user@10.0.0.1' })
+    try {
+      const remoteOrca = { host: { call: async (method) => (method === 'workspace.readContext' ? { workspaceId: 'r2::/remote/devel-b', branch: 'devel', displayName: 'devel', terminals: [] } : {}) } }
+      container('running', null)
+      assert.deepEqual(await shellTerminal(remoteOrca, { id: ID, scope: { kind: 'container', id: ID } }), { ok: true })
+      assert.deepEqual(created(), [
+        'terminal', 'create', '--environment', 'devsrv01', '--worktree', 'path:/remote/devel-b',
+        '--title', 'sh web-1', '--command', `'docker' exec -it '${ID}' sh -c 'command -v bash >/dev/null && exec bash || exec sh'`, '--focus', '--json'
+      ])
+    } finally {
+      selectEngine({ name: 'colima', endpoint: '' })
+      resetPathCache()
+    }
+  })
+
+  test('resolves a remote worktree without open terminals and opens logs on it', async () => {
+    resetPathCache()
+    selectEngine({ name: 'devsrv01', endpoint: 'ssh://user@10.0.0.1' })
+    try {
+      const remoteOrca = { host: { call: async (method) => (method === 'workspace.readContext' ? { branch: 'unique-remote', displayName: 'unique-remote', terminals: [] } : {}) } }
+      container('running', null)
+      assert.deepEqual(await logsTerminal(remoteOrca, { id: ID, scope: { kind: 'container', id: ID } }), { ok: true })
+      assert.deepEqual(created(), [
+        'terminal', 'create', '--environment', 'devsrv01', '--worktree', 'path:/remote/unique',
+        '--title', 'logs web-1', '--command', `'docker' logs -f --tail '200' --timestamps '${ID}'`, '--focus', '--json'
+      ])
+    } finally {
+      selectEngine({ name: 'colima', endpoint: '' })
+      resetPathCache()
+    }
+  })
+
+  test('opens a shell from the focused remote worktree view (omitted scope)', async () => {
+    resetPathCache()
+    selectEngine({ name: 'devsrv01', endpoint: 'ssh://user@10.0.0.1' })
+    try {
+      const remoteOrca = { host: { call: async (method) => (method === 'workspace.readContext' ? { branch: 'devel', displayName: 'devel', terminals: [{ id: 'term_remote' }] } : {}) } }
+      container('running', '/remote/devel-a')
+      assert.deepEqual(await shellTerminal(remoteOrca, { id: ID }), { ok: true })
+      assert.deepEqual(created().slice(0, 6), ['terminal', 'create', '--environment', 'devsrv01', '--worktree', 'path:/remote/devel-a'])
+      assert.match(created()[9], /^'docker' exec -it '0123456789ab'/)
+    } finally {
+      selectEngine({ name: 'colima', endpoint: '' })
+      resetPathCache()
+    }
+  })
+
+  test('refuses to open a local Docker engine container from a remote workspace', async () => {
+    resetPathCache()
+    selectEngine({ name: 'colima', endpoint: 'unix:///Users/me/.colima/default/docker.sock' })
+    try {
+      const remoteOrca = { host: { call: async (method) => (method === 'workspace.readContext' ? { branch: 'devel', displayName: 'devel', terminals: [{ id: 'term_remote' }] } : {}) } }
+      container('running', null)
+      const res = await shellTerminal(remoteOrca, { id: ID, scope: { kind: 'container', id: ID } })
+      assert.equal(res.ok, false)
+      assert.match(res.message, /cannot reach a local Docker engine from remote workspace devsrv01/)
+      assert.equal(created(), null)
+    } finally {
+      selectEngine({ name: 'colima', endpoint: '' })
+      resetPathCache()
+    }
   })
 })
 
